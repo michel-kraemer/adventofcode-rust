@@ -11,17 +11,10 @@ fn main() {
     lines.sort_unstable();
 
     // accumulate counts per number
-    let mut counts: Vec<(u64, u64)> = Vec::new();
-    let mut i = 0;
-    while i < lines.len() {
-        let mut c = 1;
-        while i < lines.len() - 1 && lines[i] == lines[i + 1] {
-            c += 1;
-            i += 1;
-        }
-        counts.push((lines[i], c));
-        i += 1;
-    }
+    let mut counts = lines
+        .chunk_by(|a, b| a == b)
+        .map(|c| (c[0], c.len()))
+        .collect::<Vec<_>>();
 
     // sort by counts
     counts.sort_unstable_by_key(|c| c.1);
