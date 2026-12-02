@@ -45,8 +45,13 @@ fn main() {
         for step in (1..=6).rev() {
             let i = (curr_index + step) % 6;
             if counts[i] > 0 {
-                total += step;
-                counts[i] -= 1;
+                if step == 6 {
+                    total += counts[i] * 6;
+                    counts[i] = 0;
+                } else {
+                    total += step;
+                    counts[i] -= 1;
+                }
                 curr_index = i;
                 continue 'outer;
             }
