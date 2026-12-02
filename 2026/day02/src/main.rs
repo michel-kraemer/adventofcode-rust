@@ -35,22 +35,23 @@ fn main() {
     println!("{total}");
 
     // part 2
-    let mut curr_index = 0;
+    let mut counts = [0; 6];
+    for &i in input {
+        counts[to_index(i)] += 1;
+    }
     let mut total = 0;
-    let mut available_colors = input.iter().map(|&i| to_index(i)).collect::<Vec<_>>();
-    available_colors.sort_unstable();
-    let mut available_colors = available_colors
-        .chunk_by(|a, b| a == b)
-        .map(|c| (c[0], c.len()))
-        .collect::<Vec<_>>();
-    while let Some(i) = available_colors
-        .iter_mut()
-        .filter(|c| c.1 > 0)
-        .max_by_key(|c| dist(curr_index, c.0))
-    {
-        i.1 -= 1;
-        total += dist(curr_index, i.0);
-        curr_index = i.0;
+    let mut curr_index = 0;
+    'outer: loop {
+        for step in (1..=6).rev() {
+            let i = (curr_index + step) % 6;
+            if counts[i] > 0 {
+                total += step;
+                counts[i] -= 1;
+                curr_index = i;
+                continue 'outer;
+            }
+        }
+        break;
     }
     println!("{total}");
 }
