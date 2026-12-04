@@ -13,33 +13,33 @@ use std::fs;
 /// of instructions.
 fn decrypt(input: &[u8]) -> usize {
     'outer: for l in 1..=input.len() {
-        let mut instructions = input[0..l].to_vec();
-        for i in (l..input.len()).step_by(l) {
-            for j in 0..instructions.len() {
+        for (j, &(mut b)) in input.iter().enumerate().take(l) {
+            for i in (l..input.len()).step_by(l) {
                 if i + j >= input.len() {
                     // we got to the end
                     break;
                 }
 
-                if input[i + j] == b'?' {
+                let c = input[i + j];
+                if c == b'?' {
                     // The input contains a question mark. We can skip this
                     // position as it does not matter.
                     continue;
                 }
 
-                if instructions[j] == b'?' {
+                if b == b'?' {
                     // The list of instructions contains a question mark but the
                     // input has a real character. Replace the question mark
                     // with the real character, i.e. fill in the blank.
-                    instructions[j] = input[i + j];
-                } else if instructions[j] != input[i + j] {
+                    b = c;
+                } else if b != c {
                     // The list of instructions and the input did not match.
                     // Continue with the next length.
                     continue 'outer;
                 }
             }
         }
-        return instructions.len();
+        return l;
     }
 
     unreachable!("All input strings are decodable");
