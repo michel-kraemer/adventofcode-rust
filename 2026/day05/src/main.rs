@@ -1,16 +1,16 @@
-use std::{collections::HashSet, fs};
+use std::fs;
 
 enum Button {
-    Digit(i64),
-    Mul(i64),
-    Div(i64),
-    Replace(i64, i64),
+    Digit(usize),
+    Mul(usize),
+    Div(usize),
+    Replace(usize, usize),
     Oct,
     Bksp,
 }
 
 /// Convert a decimal number to octal
-fn to_oct(mut value: i64) -> i64 {
+fn to_oct(mut value: usize) -> usize {
     let mut result = 0;
     let mut multiplier = 1;
     while value > 0 {
@@ -22,7 +22,7 @@ fn to_oct(mut value: i64) -> i64 {
 }
 
 /// Replace all digits `a` in the given number with `b`
-fn replace(mut value: i64, a: i64, b: i64) -> i64 {
+fn replace(mut value: usize, a: usize, b: usize) -> usize {
     if value == 0 {
         if a == 0 { b } else { value }
     } else {
@@ -40,7 +40,7 @@ fn replace(mut value: i64, a: i64, b: i64) -> i64 {
 
 impl Button {
     /// Press a button and compute the new value
-    fn apply(&self, value: i64) -> i64 {
+    fn apply(&self, value: usize) -> usize {
         match self {
             Button::Digit(d) => value * 10 + d,
             Button::Mul(d) => value * d,
@@ -74,9 +74,9 @@ impl From<&str> for Button {
 }
 
 /// Recursion for part 1 - Try all buttons until we've pressed three
-fn recurse1(value: i64, count: usize, buttons: &[Button], result: &mut HashSet<i64>) {
+fn recurse1(value: usize, count: usize, buttons: &[Button], result: &mut [bool]) {
     if count == 3 {
-        result.insert(value);
+        result[value] = true;
         return;
     }
 
@@ -87,10 +87,11 @@ fn recurse1(value: i64, count: usize, buttons: &[Button], result: &mut HashSet<i
 
 /// Recursion for part 2 - Try all buttons but make sure the value never exceeds
 /// 9999. Stop early if we already know the current value.
-fn recurse2(value: i64, buttons: &[Button], result: &mut HashSet<i64>) {
-    if !result.insert(value) {
+fn recurse2(value: usize, buttons: &[Button], result: &mut [bool]) {
+    if result[value] {
         return;
     }
+    result[value] = true;
 
     for b in buttons {
         let new_value = b.apply(value);
@@ -98,6 +99,15 @@ fn recurse2(value: i64, buttons: &[Button], result: &mut HashSet<i64>) {
             recurse2(new_value, buttons, result);
         }
     }
+}
+
+fn sum(result: Vec<bool>) -> usize {
+    result
+        .into_iter()
+        .enumerate()
+        .filter(|b| b.1)
+        .map(|(n, _)| n)
+        .sum()
 }
 
 fn main() {
@@ -110,12 +120,12 @@ fn main() {
         .collect::<Vec<_>>();
 
     // part 1
-    let mut result = HashSet::new();
+    let mut result = vec![false; 1000];
     recurse1(0, 0, &buttons, &mut result);
-    println!("{}", result.iter().sum::<i64>());
+    println!("{}", sum(result));
 
     // part 2
-    let mut result = HashSet::new();
+    let mut result = vec![false; 10000];
     recurse2(0, &buttons, &mut result);
-    println!("{}", result.iter().sum::<i64>());
+    println!("{}", sum(result));
 }
