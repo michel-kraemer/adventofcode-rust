@@ -16,7 +16,7 @@ fn main() {
         }
     }
 
-    // find all four corners.
+    // find all four corners
     let mut corners = Vec::new();
     for c in &connections {
         // a corner only has two connections
@@ -56,14 +56,14 @@ fn main() {
     let width = connections.len().isqrt() as i32;
 
     let points = [(47, 30), (29, 59), (56, 35)];
+    let sp = [&steps[&1], &steps[&2], &steps[&3]];
 
     // find candidates for all four corners
     let mut corner_candidates = FxHashMap::default();
-    #[allow(clippy::needless_range_loop)] // apparently a Clippy bug :-/
     for i in 0..4 {
         let mut counts: FxHashMap<(i32, i32), usize> = FxHashMap::default();
-        for (j, p) in points.iter().enumerate() {
-            let distance = steps[&(j as u32 + 1)][i] as i32;
+        for (p, s) in points.iter().zip(&sp) {
+            let distance = s[i] as i32;
             let top = p.1 - distance;
             let bottom = p.1 + distance;
             for x in p.0 - distance..=p.0 + distance {
@@ -85,45 +85,32 @@ fn main() {
     }
 
     // find square
-    let mut corner_coordinates = [(0, 0); 4];
+    let mut left = 0;
+    let mut top = 0;
+    let mut top_left = 0;
+    let mut bottom_left = 0;
+    let mut top_right = 0;
     for (&a, &i) in &corner_candidates {
         if let Some(b) = corner_candidates.get(&(a.0 + width - 1, a.1))
             && let Some(c) = corner_candidates.get(&(a.0, a.1 + width - 1))
-            && let Some(d) = corner_candidates.get(&(a.0 + width - 1, a.1 + width - 1))
         {
             // found top-left corner
-            corner_coordinates[i] = a;
-            corner_coordinates[*b] = (a.0 + width - 1, a.1);
-            corner_coordinates[*c] = (a.0, a.1 + width - 1);
-            corner_coordinates[*d] = (a.0 + width - 1, a.1 + width - 1);
+            left = a.0;
+            top = a.1;
+            top_left = i;
+            bottom_left = *c;
+            top_right = *b;
             break;
         }
     }
 
-    // compute bounding box
-    let min_x = corner_coordinates.iter().map(|c| c.0).min().unwrap();
-    let max_x = corner_coordinates.iter().map(|c| c.0).max().unwrap();
-    let min_y = corner_coordinates.iter().map(|c| c.1).min().unwrap();
-    let max_y = corner_coordinates.iter().map(|c| c.1).max().unwrap();
-
-    // find the one coordinate where the distances to each corner in terms steps
-    // we needed during our BFS equals the Manhattan distance
+    // triangulate the light with ID 2026 using the formula for the height of a
+    // triangle in L1 space, which is h = (a + b - c) / 2 iff points A and B
+    // are axis-aligned
     let s2026 = &steps[&2026];
-    for x in min_x..=max_x {
-        for y in min_y..=max_y {
-            let mut ok = true;
-            for i in 0..4 {
-                let ds = s2026[i];
-                let dm = corner_coordinates[i].0.abs_diff(x) + corner_coordinates[i].1.abs_diff(y);
-                if ds != dm {
-                    ok = false;
-                    break;
-                }
-            }
-            if ok {
-                println!("{x},{y}");
-                break;
-            }
-        }
-    }
+    println!(
+        "{},{}",
+        left + (s2026[top_left] as i32 + s2026[bottom_left] as i32 - (width - 1)) / 2,
+        top + (s2026[top_left] as i32 + s2026[top_right] as i32 - (width - 1)) / 2
+    );
 }
