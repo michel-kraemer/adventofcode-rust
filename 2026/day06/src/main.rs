@@ -6,15 +6,24 @@ fn main() {
     let input = fs::read_to_string("input.txt").expect("Could not read file");
 
     // compute all connections
-    let mut connections: FxHashMap<u32, FxHashSet<u32>> = FxHashMap::default();
+    let mut renames: FxHashMap<u32, usize> = FxHashMap::default();
+    let mut connections: FxHashMap<usize, FxHashSet<usize>> = FxHashMap::default();
     for l in input.lines() {
         let (from, to) = l.split_once("-").unwrap();
         let from = from.parse::<u32>().unwrap();
+        let rl = renames.len();
+        let from = *renames.entry(from).or_insert(rl);
         for t in to.split(',').map(|s| s.parse::<u32>().unwrap()) {
+            let rl = renames.len();
+            let t = *renames.entry(t).or_insert(rl);
             connections.entry(from).or_default().insert(t);
             connections.entry(t).or_default().insert(from);
         }
     }
+    let id1 = renames[&1];
+    let id2 = renames[&2];
+    let id3 = renames[&3];
+    let id2026 = renames[&2026];
 
     // find all four corners
     let mut corners = Vec::new();
@@ -26,26 +35,27 @@ fn main() {
     }
 
     // perform BFS from all corners and count steps to each vertex
-    let mut steps: FxHashMap<u32, Vec<u32>> = FxHashMap::default();
-    let mut seen = vec![FxHashSet::default(); 4];
+    let mut steps = vec![[0; 4]; renames.len()];
+    let mut seen = vec![vec![false; renames.len()]; 4];
     let mut queue = VecDeque::new();
     for (i, c) in corners.iter().enumerate() {
         queue.push_back((*c, i, 0));
-        seen[i].insert(*c);
+        seen[i][*c] = true;
     }
     while let Some((pos, start_index, s)) = queue.pop_front() {
-        steps.entry(pos).or_insert_with(|| vec![0; 4])[start_index] = s;
+        steps[pos][start_index] = s;
         for &n in &connections[&pos] {
-            if seen[start_index].insert(n) {
+            if !seen[start_index][n] {
+                seen[start_index][n] = true;
                 queue.push_back((n, start_index, s + 1));
             }
         }
     }
 
     // part 1: find the one light that has the same distance to all corners
-    for (k, v) in &steps {
+    for (k, v) in steps.iter().enumerate() {
         if v.iter().skip(1).all(|s| *s == v[0]) {
-            println!("{k}");
+            println!("{}", renames.iter().find(|r| *r.1 == k).unwrap().0);
             break;
         }
     }
@@ -55,15 +65,15 @@ fn main() {
     // since the grid is a square, we can determine its width and height
     let width = connections.len().isqrt() as i32;
 
-    let points = [(47, 30), (29, 59), (56, 35)];
-    let sp = [&steps[&1], &steps[&2], &steps[&3]];
+    let points: [(i32, i32); 3] = [(47, 30), (29, 59), (56, 35)];
+    let sp = [&steps[id1], &steps[id2], &steps[id3]];
 
     // find candidates for all four corners
     let mut corner_candidates = FxHashMap::default();
     for i in 0..4 {
         let mut counts: FxHashMap<(i32, i32), usize> = FxHashMap::default();
         for (p, s) in points.iter().zip(&sp) {
-            let distance = s[i] as i32;
+            let distance = s[i];
             let top = p.1 - distance;
             let bottom = p.1 + distance;
             for x in p.0 - distance..=p.0 + distance {
@@ -107,7 +117,7 @@ fn main() {
     // triangulate the light with ID 2026 using the formula for the height of a
     // triangle in L1 space, which is h = (a + b - c) / 2 iff points A and B
     // are axis-aligned
-    let s2026 = &steps[&2026];
+    let s2026 = &steps[id2026];
     println!(
         "{},{}",
         left + (s2026[top_left] as i32 + s2026[bottom_left] as i32 - (width - 1)) / 2,
