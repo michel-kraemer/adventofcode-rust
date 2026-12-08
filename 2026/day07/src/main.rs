@@ -57,6 +57,9 @@ impl Div for Fraction {
     type Output = Fraction;
 
     fn div(self, rhs: Self) -> Self::Output {
+        if self.is_zero() {
+            return self;
+        }
         Fraction::from(self.n * rhs.d, self.d * rhs.n)
     }
 }
@@ -65,6 +68,9 @@ impl Mul for Fraction {
     type Output = Fraction;
 
     fn mul(self, rhs: Self) -> Self::Output {
+        if self.is_zero() || rhs.is_zero() {
+            return Self::ZERO;
+        }
         Fraction::from(self.n * rhs.n, self.d * rhs.d)
     }
 }
@@ -73,6 +79,9 @@ impl Sub for Fraction {
     type Output = Fraction;
 
     fn sub(self, rhs: Self) -> Fraction {
+        if rhs.is_zero() {
+            return self;
+        }
         let lcm = lcm(self.d, rhs.d);
         let self_n = self.n * (lcm / self.d);
         let rhs_n = rhs.n * (lcm / rhs.d);
@@ -123,6 +132,12 @@ fn gauss(matrix: &mut [Vec<Fraction>], right_side: &mut [(Fraction, Fraction)]) 
 
         // for all rows below pivot ...
         for i in h + 1..matrix.len() {
+            if matrix[i][k].is_zero() {
+                // Nothing to do. This is a huge speed up since our matrix is
+                // mostly empty!
+                continue;
+            }
+
             let f = matrix[i][k] / matrix[h][k];
 
             // fill with zeros the lower part of pivot column
