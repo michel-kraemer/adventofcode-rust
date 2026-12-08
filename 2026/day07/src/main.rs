@@ -47,11 +47,6 @@ impl Fraction {
         }
     }
 
-    /// Return `self` but with absolute numerator and denominator
-    fn abs(&self) -> Fraction {
-        Fraction::from(self.n.abs(), self.d.abs())
-    }
-
     /// Test if this fraction equals 0, i.e. if its numerator is 0
     fn is_zero(&self) -> bool {
         self.n == 0
@@ -103,60 +98,69 @@ impl Ord for Fraction {
 
 /// Perform Gaussian elimination. This is based on the pseudo code from:
 /// https://en.wikipedia.org/wiki/Gaussian_elimination
-fn gauss(matrix: &mut [Vec<Fraction>]) {
+fn gauss(matrix: &mut [Vec<Fraction>], right_side: &mut [(Fraction, Fraction)]) {
     let mut h = 0; // pivot row
     let mut k = 0; // pivot column
 
     while h < matrix.len() && k < matrix[0].len() {
-        // find the k-th pivot
-        let i_max = matrix
+        // Find the k-th pivot. Since we're using numerically stable fractions
+        // instead of floating point numbers, we can just select the first
+        // non-zero one instead of finding the maximum.
+        let Some(i_max) = matrix
             .iter()
             .enumerate()
             .skip(h)
-            .max_by_key(|(_, row)| row[k].abs())
-            .unwrap()
-            .0;
-
-        if matrix[i_max][k].is_zero() {
+            .find_map(|(i, row)| if !row[k].is_zero() { Some(i) } else { None })
+        else {
             // No pivot in this column. Pass to next column.
             k += 1;
-        } else {
-            // swap rows
-            matrix.swap(h, i_max);
+            continue;
+        };
 
-            // for all rows below pivot ...
-            for i in h + 1..matrix.len() {
-                let f = matrix[i][k] / matrix[h][k];
+        // swap rows
+        matrix.swap(h, i_max);
+        right_side.swap(h, i_max);
 
-                // fill with zeros the lower part of pivot column
-                matrix[i][k] = Fraction::ZERO;
+        // for all rows below pivot ...
+        for i in h + 1..matrix.len() {
+            let f = matrix[i][k] / matrix[h][k];
 
-                // for all remaining elements in current row ...
-                for j in k + 1..matrix[0].len() {
-                    matrix[i][j] = matrix[i][j] - matrix[h][j] * f;
-                }
+            // fill with zeros the lower part of pivot column
+            matrix[i][k] = Fraction::ZERO;
+
+            // for all remaining elements in current row ...
+            for j in k + 1..matrix[0].len() {
+                matrix[i][j] = matrix[i][j] - matrix[h][j] * f;
             }
-
-            // increase pivot row and column
-            h += 1;
-            k += 1;
+            right_side[i].0 = right_side[i].0 - right_side[h].0 * f;
+            right_side[i].1 = right_side[i].1 - right_side[h].1 * f;
         }
+
+        // increase pivot row and column
+        h += 1;
+        k += 1;
     }
 }
 
 /// Perform back substitution on the given matrix after Gaussian elimination has
 /// been applied.
-fn back_substitution(matrix: &[Vec<Fraction>]) -> Vec<Fraction> {
-    let mut vars = vec![Fraction::ZERO; matrix[0].len()];
-    for row in matrix.iter().rev() {
-        let i = row.iter().position(|v| !v.is_zero()).unwrap();
-        let mut sum = row[row.len() - 1];
-        for j in i + 1..row.len() - 1 {
-            if !row[j].is_zero() {
-                sum = sum - (vars[j] * row[j]);
+fn back_substitution(
+    matrix: &[Vec<Fraction>],
+    right_side: &[(Fraction, Fraction)],
+) -> Vec<(Fraction, Fraction)> {
+    let mut vars = vec![(Fraction::ZERO, Fraction::ZERO); matrix[0].len()];
+    for (i, row) in matrix.iter().enumerate().rev() {
+        let j = row.iter().position(|v| !v.is_zero()).unwrap();
+        let mut sum_x = right_side[i].0;
+        let mut sum_y = right_side[i].1;
+        for k in j + 1..row.len() {
+            if !row[k].is_zero() {
+                sum_x = sum_x - (vars[k].0 * row[k]);
+                sum_y = sum_y - (vars[k].1 * row[k]);
             }
         }
-        vars[i] = sum / row[i];
+        vars[j].0 = sum_x / row[j];
+        vars[j].1 = sum_y / row[j];
     }
     vars
 }
@@ -185,9 +189,11 @@ fn main() {
     let mut all = all.into_iter().collect::<Vec<_>>();
 
     // Since the equation system for variable `X` is underdetermined, make sure
-    // it is the first variable and will thus be selected as pivot first. This
-    // make the Gaussian elimination deterministic. The equation system is
-    // determined for variable `SHOVEL`, so we don't need to move it.
+    // it is the first variable. Since there is only one equation involving X,
+    // it will be selected as pivot first and thus be the last variable to be
+    // resolved during back substitution. This make the Gaussian elimination
+    // deterministic. The equation system is determined for variable `SHOVEL`,
+    // so we don't need to move it.
     all.retain(|a| *a != "X");
     all.insert(0, "X");
 
@@ -198,74 +204,49 @@ fn main() {
         .map(|(i, a)| (*a, i))
         .collect::<HashMap<_, _>>();
 
-    // parse input again and build two matrices for the x and y variables
-    let mut matrix_x = vec![vec![Fraction::ZERO; all.len() + 1]; lines.len()];
-    let mut matrix_y = vec![vec![Fraction::ZERO; all.len() + 1]; lines.len()];
+    // parse input again and build system of equations
+    let mut matrix = vec![vec![Fraction::ZERO; all.len()]; lines.len()];
+    let mut right_side = vec![(Fraction::ZERO, Fraction::ZERO); lines.len()];
 
     for (i, l) in lines.iter().enumerate() {
         let parts = l.split_ascii_whitespace().collect::<Vec<_>>();
         if l.contains("between") {
-            let i0 = indexes[parts[0]];
-            let i3 = indexes[parts[3]];
-            let i5 = indexes[parts[5]];
-
-            // parts[0].x = (parts[3].x + parts[5].x) / 2
-            // => parts[0].x - 1/2*parts[3].x - 1/2*parts[5].x = 0
-            matrix_x[i][i0] = Fraction::from_i64(1);
-            matrix_x[i][i3] = Fraction::from(-1, 2);
-            matrix_x[i][i5] = Fraction::from(-1, 2);
-
-            // parts[0].y = (parts[3].y + parts[5].y) / 2
-            // => parts[0].y - 1/2*parts[3].y - 1/2*parts[5].y = 0
-            matrix_y[i][i0] = Fraction::from_i64(1);
-            matrix_y[i][i3] = Fraction::from(-1, 2);
-            matrix_y[i][i5] = Fraction::from(-1, 2);
+            // parts[0] = (parts[3] + parts[5]) / 2
+            // => parts[0] - 1/2*parts[3] - 1/2*parts[5] = (0,0)
+            matrix[i][indexes[parts[0]]] = Fraction::from_i64(1);
+            matrix[i][indexes[parts[3]]] = Fraction::from(-1, 2);
+            matrix[i][indexes[parts[5]]] = Fraction::from(-1, 2);
         } else if l.contains("from") {
             let (x, y) = parts[2].split_once(',').unwrap();
             let x = x.trim_prefix("+").parse::<i64>().unwrap();
             let y = y.trim_prefix("+").parse::<i64>().unwrap();
 
-            let i0 = indexes[parts[0]];
-            let i4 = indexes[parts[4]];
-
-            // parts[0].x = parts[4].x + x
-            // => parts[0].x - parts[4].x = x
-            matrix_x[i][i0] = Fraction::from_i64(1);
-            matrix_x[i][i4] = Fraction::from_i64(-1);
-            matrix_x[i][all.len()] = Fraction::from_i64(x);
-
-            // parts[0].y = parts[4].y + y
-            // => parts[0].y - parts[4].y = y
-            matrix_y[i][i0] = Fraction::from_i64(1);
-            matrix_y[i][i4] = Fraction::from_i64(-1);
-            matrix_y[i][all.len()] = Fraction::from_i64(y);
+            // parts[0] = parts[4] + (x,y)
+            // => parts[0] - parts[4] = (x,y)
+            matrix[i][indexes[parts[0]]] = Fraction::from_i64(1);
+            matrix[i][indexes[parts[4]]] = Fraction::from_i64(-1);
+            right_side[i] = (Fraction::from_i64(x), Fraction::from_i64(y));
         } else {
+            // ... is at ...
+
             let (x, y) = parts[3].split_once(',').unwrap();
             let x = x.trim_prefix("+").parse::<i64>().unwrap();
             let y = y.trim_prefix("+").parse::<i64>().unwrap();
 
-            let i0 = indexes[parts[0]];
-
-            matrix_x[i][i0] = Fraction::from_i64(1);
-            matrix_x[i][all.len()] = Fraction::from_i64(x);
-
-            matrix_y[i][i0] = Fraction::from_i64(1);
-            matrix_y[i][all.len()] = Fraction::from_i64(y);
+            matrix[i][indexes[parts[0]]] = Fraction::from_i64(1);
+            right_side[i] = (Fraction::from_i64(x), Fraction::from_i64(y));
         }
     }
 
-    gauss(&mut matrix_x);
-    let vars_x = back_substitution(&matrix_x);
-
-    gauss(&mut matrix_y);
-    let vars_y = back_substitution(&matrix_y);
+    gauss(&mut matrix, &mut right_side);
+    let vars = back_substitution(&matrix, &right_side);
 
     // part 1
     println!(
         "{},{}",
-        vars_x[indexes["SHOVEL"]].n, vars_y[indexes["SHOVEL"]].n
+        vars[indexes["SHOVEL"]].0.n, vars[indexes["SHOVEL"]].1.n
     );
 
     // part 2
-    println!("{},{}", vars_x[indexes["X"]].n, vars_y[indexes["X"]].n);
+    println!("{},{}", vars[indexes["X"]].0.n, vars[indexes["X"]].1.n);
 }
