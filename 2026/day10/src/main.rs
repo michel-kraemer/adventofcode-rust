@@ -1,9 +1,38 @@
-use std::cmp::Reverse;
+use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashSet, VecDeque};
 use std::fs;
 
 // Right, Down, Left, Up
 pub const DIRS: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
+
+struct State {
+    remaining: u64,
+    steps: u64,
+    positions: Vec<(usize, usize)>,
+}
+
+impl PartialEq for State {
+    fn eq(&self, other: &Self) -> bool {
+        self.remaining == other.remaining && self.steps == other.steps
+    }
+}
+
+impl Eq for State {}
+
+impl Ord for State {
+    fn cmp(&self, other: &Self) -> Ordering {
+        other
+            .remaining
+            .cmp(&self.remaining)
+            .then(other.steps.cmp(&self.steps))
+    }
+}
+
+impl PartialOrd for State {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
 
 /// Perform BFS for each shelter and fill `result` with the number of steps it
 /// takes to get from the shelter to each position on the grid (or the other way
@@ -57,17 +86,22 @@ fn main() {
                 }
             }
 
+            // sort robot positions and shelters by x coordinate, so we can
+            // simply compare them in our A* loop
+            starts.sort_unstable();
+            ends.sort_unstable();
+
             let mut steps_from = vec![u64::MAX; grid.len()];
             bfs(&ends, &grid, width, &mut steps_from);
 
-            (grid, width, starts, ends, steps_from)
+            (width, starts, ends, steps_from)
         })
         .collect::<Vec<_>>();
 
     // part 1 - simple BFS per robot
     let mut product = 1u64;
     let mut max_steps = Vec::new();
-    for (_, width, starts, _, steps_from) in &blocks {
+    for (width, starts, _, steps_from) in &blocks {
         let total = starts.iter().map(|s| steps_from[s.1 * width + s.0]).sum();
         max_steps.push(total);
         product *= total;
@@ -76,38 +110,30 @@ fn main() {
 
     // part 2 - A* with upper bounds (`max_steps`) from part 1
     let mut product = 1;
-    for (bi, (grid, width, starts, ends, steps_from)) in blocks.into_iter().enumerate() {
+    for (bi, (width, starts, ends, steps_from)) in blocks.into_iter().enumerate() {
         let mut queue = BinaryHeap::new();
-        queue.push(Reverse((0, 0, starts.clone())));
+        queue.push(State {
+            remaining: 0,
+            steps: 0,
+            positions: starts.clone(),
+        });
         let mut seen = HashSet::new();
         seen.insert(starts);
 
         let mut total = 0;
-        while let Some(Reverse((_, steps, positions))) = queue.pop() {
-            if ends.iter().all(|e| positions.contains(e)) {
-                total += steps;
+        while let Some(state) = queue.pop() {
+            if ends == state.positions {
+                total += state.steps;
                 break;
             }
 
-            let mut possible = HashSet::new();
             for (dx, dy) in DIRS {
-                for &(x, y) in &positions {
-                    let nx = x as i32 + dx;
-                    let ny = y as i32 + dy;
-
-                    if grid[ny as usize * width + nx as usize] != b'#' {
-                        possible.insert((dx, dy));
-                    }
-                }
-            }
-
-            for pss in possible {
-                let mut new_positions = positions.clone();
+                let mut new_positions = state.positions.clone();
                 for np in &mut new_positions {
-                    let nx = np.0 as i32 + pss.0;
-                    let ny = np.1 as i32 + pss.1;
+                    let nx = np.0 as i32 + dx;
+                    let ny = np.1 as i32 + dy;
 
-                    if grid[ny as usize * width + nx as usize] != b'#' {
+                    if steps_from[ny as usize * width + nx as usize] != u64::MAX {
                         *np = (nx as usize, ny as usize);
                     }
                 }
@@ -120,9 +146,13 @@ fn main() {
                     .max()
                     .unwrap();
 
-                if steps + remaining < max_steps[bi] && !seen.contains(&new_positions) {
+                if state.steps + remaining < max_steps[bi] && !seen.contains(&new_positions) {
                     seen.insert(new_positions.clone());
-                    queue.push(Reverse((steps + 1 + remaining, steps + 1, new_positions)));
+                    queue.push(State {
+                        remaining: state.steps + 1 + remaining,
+                        steps: state.steps + 1,
+                        positions: new_positions,
+                    });
                 }
             }
         }
