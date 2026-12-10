@@ -1,5 +1,4 @@
-use std::cmp::Ordering;
-use std::collections::{BinaryHeap, VecDeque};
+use std::collections::VecDeque;
 use std::fs;
 
 use rustc_hash::FxHashMap;
@@ -7,30 +6,10 @@ use rustc_hash::FxHashMap;
 // Right, Down, Left, Up
 pub const DIRS: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
 
+#[derive(Clone)]
 struct State {
-    remaining: u64,
     steps: u64,
     positions: Vec<(usize, usize)>,
-}
-
-impl PartialEq for State {
-    fn eq(&self, other: &Self) -> bool {
-        self.remaining == other.remaining
-    }
-}
-
-impl Eq for State {}
-
-impl Ord for State {
-    fn cmp(&self, other: &Self) -> Ordering {
-        other.remaining.cmp(&self.remaining)
-    }
-}
-
-impl PartialOrd for State {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
 }
 
 /// Perform BFS for each shelter and fill `result` with the number of steps it
@@ -110,9 +89,8 @@ fn main() {
     // part 2 - A* with upper bounds (`max_steps`) from part 1
     let mut product = 1;
     for (bi, (width, starts, ends, steps_from)) in blocks.into_iter().enumerate() {
-        let mut queue = BinaryHeap::new();
-        queue.push(State {
-            remaining: 0,
+        let mut queue: Vec<Vec<State>> = vec![Vec::new(); max_steps[bi] as usize + 1];
+        queue[0].push(State {
             steps: 0,
             positions: starts.clone(),
         });
@@ -120,40 +98,41 @@ fn main() {
         seen.insert(starts, 0);
 
         let mut total = 0;
-        while let Some(state) = queue.pop() {
-            if ends == state.positions {
-                total += state.steps;
-                break;
-            }
-
-            for (dx, dy) in DIRS {
-                let mut new_positions = state.positions.clone();
-                for np in &mut new_positions {
-                    let nx = np.0 as i32 + dx;
-                    let ny = np.1 as i32 + dy;
-
-                    if steps_from[ny as usize * width + nx as usize] != u64::MAX {
-                        *np = (nx as usize, ny as usize);
-                    }
+        'outer: for head in 0..queue.len() {
+            while let Some(state) = queue[head].pop() {
+                if ends == state.positions {
+                    total += state.steps;
+                    break 'outer;
                 }
 
-                // compute how many steps each robot will take at least to get
-                // to a shelter and take the maximum as a heuristic
-                let remaining = new_positions
-                    .iter()
-                    .map(|np| steps_from[np.1 * width + np.0])
-                    .max()
-                    .unwrap();
+                for (dx, dy) in DIRS {
+                    let mut new_positions = state.positions.clone();
+                    for np in &mut new_positions {
+                        let nx = np.0 as i32 + dx;
+                        let ny = np.1 as i32 + dy;
 
-                if state.steps + remaining < max_steps[bi]
-                    && *seen.get(&new_positions).unwrap_or(&u64::MAX) > state.steps + 1
-                {
-                    seen.insert(new_positions.clone(), state.steps + 1);
-                    queue.push(State {
-                        remaining: state.steps + 1 + remaining,
-                        steps: state.steps + 1,
-                        positions: new_positions,
-                    });
+                        if steps_from[ny as usize * width + nx as usize] != u64::MAX {
+                            *np = (nx as usize, ny as usize);
+                        }
+                    }
+
+                    // compute how many steps each robot will take at least to get
+                    // to a shelter and take the maximum as a heuristic
+                    let remaining = new_positions
+                        .iter()
+                        .map(|np| steps_from[np.1 * width + np.0])
+                        .max()
+                        .unwrap();
+
+                    if state.steps + remaining < max_steps[bi]
+                        && *seen.get(&new_positions).unwrap_or(&u64::MAX) > state.steps + 1
+                    {
+                        seen.insert(new_positions.clone(), state.steps + 1);
+                        queue[(state.steps + 1 + remaining) as usize].push(State {
+                            steps: state.steps + 1,
+                            positions: new_positions,
+                        });
+                    }
                 }
             }
         }
