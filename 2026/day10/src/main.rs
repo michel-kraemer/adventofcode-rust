@@ -1,6 +1,8 @@
 use std::cmp::Ordering;
-use std::collections::{BinaryHeap, HashSet, VecDeque};
+use std::collections::{BinaryHeap, VecDeque};
 use std::fs;
+
+use rustc_hash::FxHashMap;
 
 // Right, Down, Left, Up
 pub const DIRS: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
@@ -13,7 +15,7 @@ struct State {
 
 impl PartialEq for State {
     fn eq(&self, other: &Self) -> bool {
-        self.remaining == other.remaining && self.steps == other.steps
+        self.remaining == other.remaining
     }
 }
 
@@ -21,10 +23,7 @@ impl Eq for State {}
 
 impl Ord for State {
     fn cmp(&self, other: &Self) -> Ordering {
-        other
-            .remaining
-            .cmp(&self.remaining)
-            .then(other.steps.cmp(&self.steps))
+        other.remaining.cmp(&self.remaining)
     }
 }
 
@@ -117,8 +116,8 @@ fn main() {
             steps: 0,
             positions: starts.clone(),
         });
-        let mut seen = HashSet::new();
-        seen.insert(starts);
+        let mut seen = FxHashMap::default();
+        seen.insert(starts, 0);
 
         let mut total = 0;
         while let Some(state) = queue.pop() {
@@ -146,8 +145,10 @@ fn main() {
                     .max()
                     .unwrap();
 
-                if state.steps + remaining < max_steps[bi] && !seen.contains(&new_positions) {
-                    seen.insert(new_positions.clone());
+                if state.steps + remaining < max_steps[bi]
+                    && *seen.get(&new_positions).unwrap_or(&u64::MAX) > state.steps + 1
+                {
+                    seen.insert(new_positions.clone(), state.steps + 1);
                     queue.push(State {
                         remaining: state.steps + 1 + remaining,
                         steps: state.steps + 1,
