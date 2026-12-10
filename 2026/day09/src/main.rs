@@ -106,66 +106,105 @@ fn get(x: isize, y: isize, grid: &[u8], width: usize, height: usize) -> u8 {
     }
 }
 
+/// Check every place in the given queue and fill it with a trace if it's
+/// absolutely certain that there cannot be any other trace. Iteratively check
+/// neighbors and put them into the queue if they are empty. Process the queue
+/// until it's empty.
+fn fill_certain_queue(
+    mut queue: Vec<(usize, usize)>,
+    grid: &mut [u8],
+    width: usize,
+    height: usize,
+    nodes: &mut [Node],
+) -> bool {
+    let mut changed = false;
+
+    while let Some((x, y)) = queue.pop() {
+        if grid[y * width + x] != b'.' {
+            continue;
+        }
+
+        // get the contents of the cells around the current one
+        let top = get(x as isize, y as isize - 1, grid, width, height);
+        let bottom = get(x as isize, y as isize + 1, grid, width, height);
+        let right = get(x as isize + 1, y as isize, grid, width, height);
+        let left = get(x as isize - 1, y as isize, grid, width, height);
+
+        // check which of these cells are connected to the current one
+        let connect_right = is_connect_to_left(right);
+        let connect_left = is_connect_to_right(left);
+        let connect_top = is_connect_to_bottom(top);
+        let connect_bottom = is_connect_to_top(bottom);
+
+        // fill in absolutely certain traces
+        let n = if (connect_top && connect_bottom)
+            || (left != b'.' && right != b'.' && !connect_left && !connect_right)
+        {
+            Some(b'|')
+        } else if (connect_right && connect_left)
+            || (top != b'.' && bottom != b'.' && !connect_top && !connect_bottom)
+        {
+            Some(b'-')
+        } else if (connect_right && connect_bottom)
+            || (top != b'.' && left != b'.' && !connect_top && !connect_left)
+        {
+            Some(b'F')
+        } else if (connect_left && connect_bottom)
+            || (top != b'.' && right != b'.' && !connect_top && !connect_right)
+        {
+            Some(b'7')
+        } else if (connect_right && connect_top)
+            || (bottom != b'.' && left != b'.' && !connect_bottom && !connect_left)
+        {
+            Some(b'L')
+        } else if (connect_left && connect_top)
+            || (bottom != b'.' && right != b'.' && !connect_bottom && !connect_right)
+        {
+            Some(b'J')
+        } else {
+            None
+        };
+
+        if let Some(n) = n {
+            grid[y * width + x] = n;
+            union_trace(x, y, grid, width, nodes);
+            changed = true;
+
+            if top == b'.' {
+                queue.push((x, y - 1));
+            }
+            if bottom == b'.' {
+                queue.push((x, y + 1));
+            }
+            if left == b'.' {
+                queue.push((x - 1, y));
+            }
+            if right == b'.' {
+                queue.push((x + 1, y));
+            }
+        }
+    }
+
+    changed
+}
+
 /// Check every empty place on the mainboard and fill it with a trace if it's
 /// absolutely certain that there cannot be any other trace
 fn fill_certain(grid: &mut [u8], width: usize, height: usize, nodes: &mut [Node]) {
     // loop until we cannot fill in any other more traces
     loop {
-        let mut to_add = Vec::new();
+        let mut changed = false;
         for y in 0..height {
             for x in 0..width {
                 if grid[y * width + x] != b'.' {
                     continue;
                 }
-
-                // get the contents of the cells around the current one
-                let top = get(x as isize, y as isize - 1, grid, width, height);
-                let bottom = get(x as isize, y as isize + 1, grid, width, height);
-                let right = get(x as isize + 1, y as isize, grid, width, height);
-                let left = get(x as isize - 1, y as isize, grid, width, height);
-
-                // check which of these cells are connected to the current one
-                let connect_right = is_connect_to_left(right);
-                let connect_left = is_connect_to_right(left);
-                let connect_top = is_connect_to_bottom(top);
-                let connect_bottom = is_connect_to_top(bottom);
-
-                // fill in absolutely certain traces
-                if (connect_top && connect_bottom)
-                    || (left != b'.' && right != b'.' && !connect_left && !connect_right)
-                {
-                    to_add.push((x, y, b'|'));
-                } else if (connect_right && connect_left)
-                    || (top != b'.' && bottom != b'.' && !connect_top && !connect_bottom)
-                {
-                    to_add.push((x, y, b'-'));
-                } else if (connect_right && connect_bottom)
-                    || (top != b'.' && left != b'.' && !connect_top && !connect_left)
-                {
-                    to_add.push((x, y, b'F'));
-                } else if (connect_left && connect_bottom)
-                    || (top != b'.' && right != b'.' && !connect_top && !connect_right)
-                {
-                    to_add.push((x, y, b'7'));
-                } else if (connect_right && connect_top)
-                    || (bottom != b'.' && left != b'.' && !connect_bottom && !connect_left)
-                {
-                    to_add.push((x, y, b'L'));
-                } else if (connect_left && connect_top)
-                    || (bottom != b'.' && right != b'.' && !connect_bottom && !connect_right)
-                {
-                    to_add.push((x, y, b'J'));
-                }
+                changed |= fill_certain_queue(vec![(x, y)], grid, width, height, nodes);
             }
         }
 
-        if to_add.is_empty() {
+        if !changed {
             break;
-        }
-
-        for a in &to_add {
-            grid[a.1 * width + a.0] = a.2;
-            union_trace(a.0, a.1, grid, width, nodes);
         }
     }
 }
@@ -299,40 +338,63 @@ fn is_possibility(
 
 /// Check every empty place on the mainboard and fill it with a trace if it's
 /// absolutely certain that there cannot be any other trace. Use one step
-/// lookahead (see [`is_possibility`]). Return immediately when a cell has been
-/// filled.
-fn fill_certain_lookahead(
-    grid: &mut [u8],
-    width: usize,
-    height: usize,
-    nodes: &mut [Node],
-) -> bool {
-    for y in 0..height {
-        'x: for x in 0..width {
-            let c = grid[y * width + x];
-            if c != b'.' {
-                continue;
-            }
+/// lookahead (see [`is_possibility`]).
+fn fill_certain_lookahead(grid: &mut [u8], width: usize, height: usize, nodes: &mut [Node]) {
+    loop {
+        let mut changed = false;
 
-            let mut possibilities = Vec::new();
-            for b in *b"|-F7LJ" {
-                if is_possibility(x, y, b, grid, width, height, nodes) {
-                    possibilities.push(b);
+        for y in 0..height {
+            'x: for x in 0..width {
+                let c = grid[y * width + x];
+                if c != b'.' {
+                    continue;
                 }
-                if possibilities.len() > 1 {
-                    continue 'x;
-                }
-            }
 
-            if !possibilities.is_empty() {
-                grid[y * width + x] = possibilities[0];
-                union_trace(x, y, grid, width, nodes);
-                return true;
+                let mut possibilities = Vec::new();
+                for b in *b"|-F7LJ" {
+                    if is_possibility(x, y, b, grid, width, height, nodes) {
+                        possibilities.push(b);
+                    }
+                    if possibilities.len() > 1 {
+                        continue 'x;
+                    }
+                }
+
+                if !possibilities.is_empty() {
+                    grid[y * width + x] = possibilities[0];
+                    union_trace(x, y, grid, width, nodes);
+
+                    let top = get(x as isize, y as isize - 1, grid, width, height);
+                    let bottom = get(x as isize, y as isize + 1, grid, width, height);
+                    let right = get(x as isize + 1, y as isize, grid, width, height);
+                    let left = get(x as isize - 1, y as isize, grid, width, height);
+
+                    let mut queue = Vec::new();
+                    if top == b'.' {
+                        queue.push((x, y - 1));
+                    }
+                    if bottom == b'.' {
+                        queue.push((x, y + 1));
+                    }
+                    if left == b'.' {
+                        queue.push((x - 1, y));
+                    }
+                    if right == b'.' {
+                        queue.push((x + 1, y));
+                    }
+                    if !queue.is_empty() {
+                        fill_certain_queue(queue, grid, width, height, nodes);
+                    }
+
+                    changed = true;
+                }
             }
         }
-    }
 
-    false
+        if !changed {
+            break;
+        }
+    }
 }
 
 /// Compute the number of microseconds needed to print the mainboard (according
@@ -390,11 +452,6 @@ fn main() {
     println!("{}", compute_microseconds(&grid, width, height));
 
     // part 2
-    loop {
-        fill_certain(&mut grid, width, height, &mut nodes);
-        if !fill_certain_lookahead(&mut grid, width, height, &mut nodes) {
-            break;
-        }
-    }
+    fill_certain_lookahead(&mut grid, width, height, &mut nodes);
     println!("{}", compute_microseconds(&grid, width, height));
 }
