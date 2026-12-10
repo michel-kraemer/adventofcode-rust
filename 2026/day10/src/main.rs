@@ -5,39 +5,29 @@ use std::fs;
 // Right, Down, Left, Up
 pub const DIRS: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
 
-/// Perform BFS for each robot and return the number of steps it took it to get
-/// to a shelter
-fn compute_steps(starts: &[(usize, usize)], grid: &[u8], width: usize, height: usize) -> Vec<u64> {
-    let mut result = Vec::new();
-    for s in starts {
+/// Perform BFS for each shelter and fill `result` with the number of steps it
+/// takes to get from the shelter to each position on the grid (or the other way
+/// around)
+fn bfs(ends: &[(usize, usize)], grid: &[u8], width: usize, result: &mut [u64]) {
+    for e in ends {
         let mut queue = VecDeque::new();
-        queue.push_back((*s, 0));
-        let mut seen = HashSet::new();
-        seen.insert(*s);
+        queue.push_back((*e, 0));
+        result[e.1 * width + e.0] = 0;
 
         while let Some(((x, y), steps)) = queue.pop_front() {
-            if grid[y * width + x] == b'S' {
-                result.push(steps);
-                break;
-            }
-
             for (dx, dy) in DIRS {
                 let nx = x as i32 + dx;
                 let ny = y as i32 + dy;
 
-                if nx >= 0
-                    && ny >= 0
-                    && (nx as usize) < width
-                    && (ny as usize) < height
-                    && grid[ny as usize * width + nx as usize] != b'#'
-                    && seen.insert((nx as usize, ny as usize))
+                if grid[ny as usize * width + nx as usize] != b'#'
+                    && result[ny as usize * width + nx as usize] == u64::MAX
                 {
+                    result[ny as usize * width + nx as usize] = steps + 1;
                     queue.push_back(((nx as usize, ny as usize), steps + 1));
                 }
             }
         }
     }
-    result
 }
 
 fn main() {
@@ -67,24 +57,26 @@ fn main() {
                 }
             }
 
-            (grid, width, height, starts, ends)
+            let mut steps_from = vec![u64::MAX; grid.len()];
+            bfs(&ends, &grid, width, &mut steps_from);
+
+            (grid, width, starts, ends, steps_from)
         })
         .collect::<Vec<_>>();
 
     // part 1 - simple BFS per robot
     let mut product = 1u64;
     let mut max_steps = Vec::new();
-    for (grid, width, height, starts, _) in &blocks {
-        let steps = compute_steps(starts, grid, *width, *height);
-        let total = steps.iter().sum::<u64>();
+    for (_, width, starts, _, steps_from) in &blocks {
+        let total = starts.iter().map(|s| steps_from[s.1 * width + s.0]).sum();
         max_steps.push(total);
         product *= total;
     }
     println!("{product}");
 
-    // part 2 - Slow A* variant with upper bounds (`max_steps`) from part 1
+    // part 2 - A* with upper bounds (`max_steps`) from part 1
     let mut product = 1;
-    for (bi, (grid, width, height, starts, ends)) in blocks.into_iter().enumerate() {
+    for (bi, (grid, width, starts, ends, steps_from)) in blocks.into_iter().enumerate() {
         let mut queue = BinaryHeap::new();
         queue.push(Reverse((0, 0, starts.clone())));
         let mut seen = HashSet::new();
@@ -103,12 +95,7 @@ fn main() {
                     let nx = x as i32 + dx;
                     let ny = y as i32 + dy;
 
-                    if nx >= 0
-                        && ny >= 0
-                        && (nx as usize) < width
-                        && (ny as usize) < height
-                        && grid[ny as usize * width + nx as usize] != b'#'
-                    {
+                    if grid[ny as usize * width + nx as usize] != b'#' {
                         possible.insert((dx, dy));
                     }
                 }
@@ -120,22 +107,18 @@ fn main() {
                     let nx = np.0 as i32 + pss.0;
                     let ny = np.1 as i32 + pss.1;
 
-                    if nx >= 0
-                        && ny >= 0
-                        && (nx as usize) < width
-                        && (ny as usize) < height
-                        && grid[ny as usize * width + nx as usize] != b'#'
-                    {
+                    if grid[ny as usize * width + nx as usize] != b'#' {
                         *np = (nx as usize, ny as usize);
                     }
                 }
 
                 // compute how many steps each robot will take at least to get
-                // to a shelter
-                let new_steps = compute_steps(&new_positions, &grid, width, height);
-
-                // take the maximum of these steps as a heuristic
-                let remaining = new_steps.iter().max().unwrap();
+                // to a shelter and take the maximum as a heuristic
+                let remaining = new_positions
+                    .iter()
+                    .map(|np| steps_from[np.1 * width + np.0])
+                    .max()
+                    .unwrap();
 
                 if steps + remaining < max_steps[bi] && !seen.contains(&new_positions) {
                     seen.insert(new_positions.clone());
