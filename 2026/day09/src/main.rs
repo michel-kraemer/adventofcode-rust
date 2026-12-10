@@ -1,5 +1,68 @@
 use std::fs;
 
+struct Node {
+    parent: usize,
+    size: usize,
+}
+
+/// Union–find: find operation
+///
+/// https://en.wikipedia.org/wiki/Disjoint-set_data_structure
+fn find(mut x: usize, nodes: &mut [Node]) -> usize {
+    let mut root = x;
+    while nodes[root].parent != root {
+        root = nodes[root].parent;
+    }
+
+    while nodes[x].parent != root {
+        let parent = nodes[x].parent;
+        nodes[x].parent = root;
+        x = parent;
+    }
+
+    root
+}
+
+/// Union–find: union operation
+///
+/// https://en.wikipedia.org/wiki/Disjoint-set_data_structure
+fn union(mut x: usize, mut y: usize, nodes: &mut [Node]) {
+    x = find(x, nodes);
+    y = find(y, nodes);
+
+    if x == y {
+        return;
+    }
+
+    if nodes[x].size < nodes[y].size {
+        (x, y) = (y, x);
+    }
+
+    nodes[y].parent = x;
+    nodes[x].size += nodes[y].size;
+}
+
+/// Call this function after placing a trace onto the board to merge its
+/// component with its neighbors
+fn union_trace(x: usize, y: usize, grid: &[u8], width: usize, nodes: &mut [Node]) {
+    let i = y * width + x;
+
+    let (ai, bi) = get_neighbors(x, y, grid[i]);
+    let ai = ai.1 * width + ai.0;
+    let bi = bi.1 * width + bi.0;
+
+    let a = grid[ai];
+    let b = grid[bi];
+
+    if a != b'.' {
+        union(i, ai, nodes);
+    }
+
+    if b != b'.' {
+        union(i, bi, nodes);
+    }
+}
+
 /// Check if the given character connects to the right
 fn is_connect_to_right(b: u8) -> bool {
     b == b'-' || b == b'F' || b == b'L'
@@ -20,6 +83,19 @@ fn is_connect_to_bottom(b: u8) -> bool {
     b == b'|' || b == b'7' || b == b'F'
 }
 
+/// Get all neighboring positions of a certain position and character
+fn get_neighbors(x: usize, y: usize, b: u8) -> ((usize, usize), (usize, usize)) {
+    match b {
+        b'|' => ((x, y - 1), (x, y + 1)),
+        b'-' => ((x - 1, y), (x + 1, y)),
+        b'F' => ((x + 1, y), (x, y + 1)),
+        b'7' => ((x - 1, y), (x, y + 1)),
+        b'L' => ((x + 1, y), (x, y - 1)),
+        b'J' => ((x - 1, y), (x, y - 1)),
+        _ => unreachable!(),
+    }
+}
+
 /// Get the character at the given position in the grid. If the position is out
 /// of the grid's bounds, return an obstruction '#'
 fn get(x: isize, y: isize, grid: &[u8], width: usize, height: usize) -> u8 {
@@ -32,7 +108,7 @@ fn get(x: isize, y: isize, grid: &[u8], width: usize, height: usize) -> u8 {
 
 /// Check every empty place on the mainboard and fill it with a trace if it's
 /// absolutely certain that there cannot be any other trace
-fn fill_certain(grid: &mut [u8], width: usize, height: usize) {
+fn fill_certain(grid: &mut [u8], width: usize, height: usize, nodes: &mut [Node]) {
     // loop until we cannot fill in any other more traces
     loop {
         let mut to_add = Vec::new();
@@ -89,6 +165,7 @@ fn fill_certain(grid: &mut [u8], width: usize, height: usize) {
 
         for a in &to_add {
             grid[a.1 * width + a.0] = a.2;
+            union_trace(a.0, a.1, grid, width, nodes);
         }
     }
 }
@@ -96,58 +173,23 @@ fn fill_certain(grid: &mut [u8], width: usize, height: usize) {
 /// Check if the trace starting at `pos` and continuing towards `next` forms a
 /// cycle
 fn is_cycle(
-    mut pos: (usize, usize),
-    mut next: (usize, usize),
-    grid: &mut [u8],
+    pos: (usize, usize),
+    next: (usize, usize),
+    pos_b: u8,
+    next_b: u8,
     width: usize,
+    nodes: &mut [Node],
 ) -> bool {
-    let start = pos;
+    let (pa, pb) = get_neighbors(pos.0, pos.1, pos_b);
+    let (na, nb) = get_neighbors(next.0, next.1, next_b);
 
-    loop {
-        let prev = pos;
-        pos = next;
-        if pos.0 > prev.0 {
-            // came from left
-            match grid[pos.1 * width + pos.0] {
-                b'7' => next = (pos.0, pos.1 + 1),
-                b'J' => next = (pos.0, pos.1 - 1),
-                b'-' => next = (pos.0 + 1, pos.1),
-                _ => unreachable!(),
-            }
-        } else if pos.0 < prev.0 {
-            // came from right
-            match grid[pos.1 * width + pos.0] {
-                b'F' => next = (pos.0, pos.1 + 1),
-                b'L' => next = (pos.0, pos.1 - 1),
-                b'-' => next = (pos.0 - 1, pos.1),
-                _ => unreachable!(),
-            }
-        } else if pos.1 > prev.1 {
-            // came from top
-            match grid[pos.1 * width + pos.0] {
-                b'L' => next = (pos.0 + 1, pos.1),
-                b'J' => next = (pos.0 - 1, pos.1),
-                b'|' => next = (pos.0, pos.1 + 1),
-                _ => unreachable!(),
-            }
-        } else if pos.1 < prev.1 {
-            // came from bottom
-            match grid[pos.1 * width + pos.0] {
-                b'F' => next = (pos.0 + 1, pos.1),
-                b'7' => next = (pos.0 - 1, pos.1),
-                b'|' => next = (pos.0, pos.1 - 1),
-                _ => unreachable!(),
-            }
-        }
+    let ai = if pa == next { pb } else { pa };
+    let bi = if na == pos { nb } else { na };
 
-        if grid[next.1 * width + next.0] == b'.' {
-            return false;
-        }
+    let ai = ai.1 * width + ai.0;
+    let bi = bi.1 * width + bi.0;
 
-        if next == start {
-            return true;
-        }
-    }
+    find(ai, nodes) == find(bi, nodes)
 }
 
 /// Check if the cell at (x,y) must be filled with a trace, and if so, return it
@@ -187,12 +229,19 @@ fn must_connect(x: usize, y: usize, grid: &mut [u8], width: usize, height: usize
 ///
 /// - Place the trace temporarily at (x,y)
 /// - Check if its neighbor is a cell that must be filled (see [`must_connect`])
-///   - If so, temporarily place this connection
-///   - If there is a cycle now, return `false`
-/// - Otherwise, return `true` (i.e. return `true` if the neighbor cell does not
-///   have to be filled or if filling it does not lead to a cycle)
-/// - Undo the temporary changes before returning
-fn is_possibility(x: usize, y: usize, b: u8, grid: &mut [u8], width: usize, height: usize) -> bool {
+/// - If placing this neighbor trace would lead to a cycle, return `false`
+/// - In all other cases (i.e. if the neighbor cell does not have to be filled
+///   or if filling it does not lead to a cycle), return `true`
+/// - Remove the temporary trace before returning
+fn is_possibility(
+    x: usize,
+    y: usize,
+    b: u8,
+    grid: &mut [u8],
+    width: usize,
+    height: usize,
+    nodes: &mut [Node],
+) -> bool {
     // get the contents of the cells around the current one
     let top = get(x as isize, y as isize - 1, grid, width, height);
     let bottom = get(x as isize, y as isize + 1, grid, width, height);
@@ -233,19 +282,13 @@ fn is_possibility(x: usize, y: usize, b: u8, grid: &mut [u8], width: usize, heig
     // temporarily place the trace
     grid[y * width + x] = b;
 
-    // check if the neighbor must be connected
-    if let Some(mc) = must_connect(nx, ny, grid, width, height) {
-        // temporarily place the neighbor
-        grid[ny * width + nx] = mc;
-
-        // check if there is a cycle now
-        if is_cycle((x, y), (nx, ny), grid, width) {
-            // there is a cycle, so this trace is forbidden
-            result = false;
-        }
-
-        // undo the neighbor
-        grid[ny * width + nx] = b'.';
+    // check if the neighbor must be connected and if it connecting it leads to
+    // a cycle
+    if let Some(mc) = must_connect(nx, ny, grid, width, height)
+        && is_cycle((x, y), (nx, ny), b, mc, width, nodes)
+    {
+        // there would be a cycle, so this trace is forbidden
+        result = false;
     }
 
     // undo the trace
@@ -258,56 +301,32 @@ fn is_possibility(x: usize, y: usize, b: u8, grid: &mut [u8], width: usize, heig
 /// absolutely certain that there cannot be any other trace. Use one step
 /// lookahead (see [`is_possibility`]). Return immediately when a cell has been
 /// filled.
-fn fill_certain_lookahead(grid: &mut [u8], width: usize, height: usize) -> bool {
+fn fill_certain_lookahead(
+    grid: &mut [u8],
+    width: usize,
+    height: usize,
+    nodes: &mut [Node],
+) -> bool {
     for y in 0..height {
-        for x in 0..width {
+        'x: for x in 0..width {
             let c = grid[y * width + x];
             if c != b'.' {
                 continue;
             }
 
             let mut possibilities = Vec::new();
-            if is_possibility(x, y, b'|', grid, width, height) {
-                possibilities.push(b'|');
-            }
-
-            if is_possibility(x, y, b'-', grid, width, height) {
-                possibilities.push(b'-');
-            }
-            if possibilities.len() > 1 {
-                continue;
-            }
-
-            if is_possibility(x, y, b'F', grid, width, height) {
-                possibilities.push(b'F');
-            }
-            if possibilities.len() > 1 {
-                continue;
-            }
-
-            if is_possibility(x, y, b'7', grid, width, height) {
-                possibilities.push(b'7');
-            }
-            if possibilities.len() > 1 {
-                continue;
-            }
-
-            if is_possibility(x, y, b'L', grid, width, height) {
-                possibilities.push(b'L');
-            }
-            if possibilities.len() > 1 {
-                continue;
-            }
-
-            if is_possibility(x, y, b'J', grid, width, height) {
-                possibilities.push(b'J');
-            }
-            if possibilities.len() > 1 {
-                continue;
+            for b in *b"|-F7LJ" {
+                if is_possibility(x, y, b, grid, width, height, nodes) {
+                    possibilities.push(b);
+                }
+                if possibilities.len() > 1 {
+                    continue 'x;
+                }
             }
 
             if !possibilities.is_empty() {
                 grid[y * width + x] = possibilities[0];
+                union_trace(x, y, grid, width, nodes);
                 return true;
             }
         }
@@ -353,14 +372,27 @@ fn main() {
         .flat_map(|l| l.bytes())
         .collect::<Vec<_>>();
 
+    // find connected components
+    let mut nodes = (0..grid.len())
+        .map(|i| Node { parent: i, size: 1 })
+        .collect::<Vec<_>>();
+    for y in 0..height {
+        for x in 0..width {
+            let c = grid[y * width + x];
+            if c != b'.' && c != b'#' {
+                union_trace(x, y, &grid, width, &mut nodes);
+            }
+        }
+    }
+
     // part 1
-    fill_certain(&mut grid, width, height);
+    fill_certain(&mut grid, width, height, &mut nodes);
     println!("{}", compute_microseconds(&grid, width, height));
 
     // part 2
     loop {
-        fill_certain(&mut grid, width, height);
-        if !fill_certain_lookahead(&mut grid, width, height) {
+        fill_certain(&mut grid, width, height, &mut nodes);
+        if !fill_certain_lookahead(&mut grid, width, height, &mut nodes) {
             break;
         }
     }
