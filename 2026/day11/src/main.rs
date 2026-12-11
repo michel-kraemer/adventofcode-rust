@@ -20,7 +20,7 @@ struct Instruction {
 
 /// Join two Vecs of ranges and merge the last range of `a` with the first one
 /// of `b` if they're consecutive
-fn join_ranges(a: Vec<(i64, i64)>, b: Vec<(i64, i64)>) -> Vec<(i64, i64)> {
+fn join_ranges(a: Vec<(i64, i64)>, b: &[(i64, i64)]) -> Vec<(i64, i64)> {
     let mut result = a;
     let l = result.len();
     if !result.is_empty() && !b.is_empty() && result[l - 1].1 == b[0].0 {
@@ -30,6 +30,26 @@ fn join_ranges(a: Vec<(i64, i64)>, b: Vec<(i64, i64)>) -> Vec<(i64, i64)> {
         result.extend(b);
     }
     result
+}
+
+fn apply(v: (i64, i64), a: &Value, b: &Value, op: u8) -> (i64, i64) {
+    match (a, b) {
+        (Value::Acc, Value::Int(b)) => {
+            if op == b'-' {
+                (v.0 + b, v.1 + b)
+            } else {
+                (v.0 - b, v.1 - b)
+            }
+        }
+        (Value::Int(a), Value::Acc) => {
+            if op == b'-' {
+                (a - v.1 + 1, a - v.0 + 1)
+            } else {
+                (v.1 - a + 1, v.0 - a + 1)
+            }
+        }
+        _ => unreachable!(),
+    }
 }
 
 fn main() {
@@ -100,83 +120,57 @@ fn main() {
     // that would have led to the item number 2026
     let mut ranges = vec![(2026, 2027)]; // ranges are half open
     for instr in instructions.into_iter().rev() {
-        let mut new_ranges_v = Vec::new();
-        let mut new_ranges_r = Vec::with_capacity(ranges.len());
-        for v in ranges {
-            // apply operation
-            let mut r = match (&instr.a, &instr.b) {
-                (Value::Acc, Value::Int(b)) => {
-                    if instr.op == b'-' {
-                        (v.0 + b, v.1 + b)
-                    } else {
-                        (v.0 - b, v.1 - b)
-                    }
+        if let Some(g) = instr.guard {
+            // apply operation to selected ranges
+            let mut new_ranges_r = if g.op == b'>' {
+                let i = ranges.partition_point(|v| {
+                    let v = apply(*v, &instr.a, &instr.b, instr.op);
+                    v.1 - 1 <= g.c
+                });
+                let mut r2 = ranges
+                    .iter()
+                    .skip(i)
+                    .map(|v| apply(*v, &instr.a, &instr.b, instr.op))
+                    .collect::<Vec<_>>();
+                if !r2.is_empty() {
+                    // trim first range if necessary
+                    r2[0].0 = r2[0].0.max(g.c + 1);
                 }
-                (Value::Int(a), Value::Acc) => {
-                    if instr.op == b'-' {
-                        (a - v.0, a - v.1)
-                    } else {
-                        (v.0 - a, v.1 - a)
-                    }
+                r2
+            } else {
+                let i = ranges.partition_point(|v| {
+                    let v = apply(*v, &instr.a, &instr.b, instr.op);
+                    v.0 < g.c
+                });
+                let mut r2 = ranges
+                    .iter()
+                    .take(i)
+                    .map(|v| apply(*v, &instr.a, &instr.b, instr.op))
+                    .collect::<Vec<_>>();
+                if !r2.is_empty() {
+                    // trim last range if necessary
+                    r2[i - 1].1 = r2[i - 1].1.min(g.c);
                 }
-                _ => unreachable!(),
+                r2
             };
 
-            // fix range if it's reversed
-            if r.1 < r.0 {
-                r = (r.1 + 1, r.0 + 1);
-            }
-
-            if let Some(g) = &instr.guard {
-                if g.op == b'>' {
-                    // check if the need to let the result of the operation
-                    // through
-                    if r.0 > g.c {
-                        // The whole range is greater than `g.c`. Let it
-                        // through.
-                        new_ranges_r.push(r);
-                    } else if r.1 - 1 > g.c {
-                        // The range ends after `g.c`. Let the end of it
-                        // through.
-                        new_ranges_r.push((g.c + 1, r.1));
-                    }
-
-                    // check if we need to let the existing range or parts of it
-                    // through
-                    if v.1 - 1 <= g.c {
-                        // The whole range is smaller than `g.c`. Let it
-                        // through.
-                        new_ranges_v.push(v);
-                    } else if v.0 <= g.c {
-                        // The range's start is less than or equal to `c`. Let
-                        // the beginning of it through.
-                        new_ranges_v.push((v.0, g.c + 1));
-                    }
-                } else {
-                    if r.1 - 1 < g.c {
-                        new_ranges_r.push(r);
-                    } else if r.0 < g.c {
-                        new_ranges_r.push((r.0, g.c));
-                    }
-
-                    if v.0 >= g.c {
-                        new_ranges_v.push(v);
-                    } else if v.1 > g.c {
-                        new_ranges_v.push((g.c, v.1));
-                    }
+            // decide which ranges to copy verbatim
+            let new_ranges_v = if g.op == b'>' {
+                let i = ranges.partition_point(|v| v.0 <= g.c);
+                if i > 0 {
+                    // trim last range if necessary
+                    ranges[i - 1].1 = ranges[i - 1].1.min(g.c + 1);
                 }
+                &ranges[..i]
             } else {
-                // let the whole range through
-                new_ranges_r.push(r);
-            }
-        }
+                let i = ranges.partition_point(|v| v.1 < g.c);
+                if i < ranges.len() {
+                    // trim first range if necessary
+                    ranges[i].0 = ranges[i].0.max(g.c);
+                }
+                &ranges[i..]
+            };
 
-        // sort and merge ranges by swapping and reversing
-        if let Some(g) = instr.guard {
-            // Ranges in `new_ranges_r` are the results from applying the
-            // operation. The original ranges were already sorted, we just need
-            // to reverse `new_ranges_r` if the operands were reversed too (see
-            // `fix range ...` block above)
             if instr.b == Value::Acc {
                 new_ranges_r.reverse();
             }
@@ -185,13 +179,34 @@ fn main() {
             ranges = if g.op == b'<' {
                 join_ranges(new_ranges_r, new_ranges_v)
             } else {
-                join_ranges(new_ranges_v, new_ranges_r)
+                join_ranges(new_ranges_v.to_vec(), &new_ranges_r)
             };
         } else {
-            if instr.b == Value::Acc {
-                new_ranges_r.reverse();
+            match (&instr.a, &instr.b) {
+                (Value::Acc, Value::Int(b)) => {
+                    for v in &mut ranges {
+                        *v = if instr.op == b'-' {
+                            (v.0 + b, v.1 + b)
+                        } else {
+                            (v.0 - b, v.1 - b)
+                        };
+                    }
+                }
+
+                (Value::Int(a), Value::Acc) => {
+                    let mut new_ranges = vec![(0, 0); ranges.len()];
+                    for (u, v) in ranges.iter().zip(new_ranges.iter_mut().rev()) {
+                        *v = if instr.op == b'-' {
+                            (a - u.1 + 1, a - u.0 + 1)
+                        } else {
+                            (u.1 - a + 1, u.0 - a + 1)
+                        };
+                    }
+                    ranges = new_ranges;
+                }
+
+                _ => unreachable!(),
             }
-            ranges = new_ranges_r;
         }
     }
     println!("{}", ranges.iter().map(|r| r.1 - r.0).sum::<i64>());
