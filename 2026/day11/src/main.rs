@@ -1,5 +1,6 @@
 use std::fs;
 
+#[derive(PartialEq, Eq)]
 enum Value {
     Acc,
     Int(i64),
@@ -15,6 +16,20 @@ struct Instruction {
     b: Value,
     op: u8,
     guard: Option<Guard>,
+}
+
+/// Join two Vecs of ranges and merge the last range of `a` with the first one
+/// of `b` if they're consecutive
+fn join_ranges(a: Vec<(i64, i64)>, b: Vec<(i64, i64)>) -> Vec<(i64, i64)> {
+    let mut result = a;
+    let l = result.len();
+    if !result.is_empty() && !b.is_empty() && result[l - 1].1 == b[0].0 {
+        result[l - 1].1 = b[0].1;
+        result.extend(&b[1..]);
+    } else {
+        result.extend(b);
+    }
+    result
 }
 
 fn main() {
@@ -85,7 +100,8 @@ fn main() {
     // that would have led to the item number 2026
     let mut ranges = vec![(2026, 2027)]; // ranges are half open
     for instr in instructions.into_iter().rev() {
-        let mut new_ranges = Vec::new();
+        let mut new_ranges_v = Vec::new();
+        let mut new_ranges_r = Vec::with_capacity(ranges.len());
         for v in ranges {
             // apply operation
             let mut r = match (&instr.a, &instr.b) {
@@ -113,51 +129,70 @@ fn main() {
 
             if let Some(g) = &instr.guard {
                 if g.op == b'>' {
-                    // check if we need to let the existing range or parts of it
-                    // through
-                    if v.1 - 1 <= g.c {
-                        // The whole range is smaller than g.c. Let it through.
-                        new_ranges.push(v);
-                    } else if v.0 <= g.c {
-                        // The range's start is less than or equal to c. Let the
-                        // beginning of it through.
-                        new_ranges.push((v.0, g.c + 1));
-                    }
-
                     // check if the need to let the result of the operation
                     // through
                     if r.0 > g.c {
-                        // The whole range is greater than g.c. Let it through.
-                        new_ranges.push(r);
+                        // The whole range is greater than `g.c`. Let it
+                        // through.
+                        new_ranges_r.push(r);
                     } else if r.1 - 1 > g.c {
-                        // The range ends after g.c. Let the end of it through.
-                        new_ranges.push((g.c + 1, r.1));
-                    }
-                } else {
-                    if v.0 >= g.c {
-                        new_ranges.push(v);
-                    } else if v.1 > g.c {
-                        new_ranges.push((g.c, v.1));
+                        // The range ends after `g.c`. Let the end of it
+                        // through.
+                        new_ranges_r.push((g.c + 1, r.1));
                     }
 
+                    // check if we need to let the existing range or parts of it
+                    // through
+                    if v.1 - 1 <= g.c {
+                        // The whole range is smaller than `g.c`. Let it
+                        // through.
+                        new_ranges_v.push(v);
+                    } else if v.0 <= g.c {
+                        // The range's start is less than or equal to `c`. Let
+                        // the beginning of it through.
+                        new_ranges_v.push((v.0, g.c + 1));
+                    }
+                } else {
                     if r.1 - 1 < g.c {
-                        new_ranges.push(r);
+                        new_ranges_r.push(r);
                     } else if r.0 < g.c {
-                        new_ranges.push((r.0, g.c));
+                        new_ranges_r.push((r.0, g.c));
+                    }
+
+                    if v.0 >= g.c {
+                        new_ranges_v.push(v);
+                    } else if v.1 > g.c {
+                        new_ranges_v.push((g.c, v.1));
                     }
                 }
             } else {
                 // let the whole range through
-                new_ranges.push(r);
+                new_ranges_r.push(r);
             }
         }
 
-        // sort and merge consecutive ranges
-        new_ranges.sort_unstable_by_key(|r| r.0);
-        ranges = new_ranges
-            .chunk_by(|a, b| a.1 == b.0)
-            .map(|c| (c[0].0, c[c.len() - 1].1))
-            .collect();
+        // sort and merge ranges by swapping and reversing
+        if let Some(g) = instr.guard {
+            // Ranges in `new_ranges_r` are the results from applying the
+            // operation. The original ranges were already sorted, we just need
+            // to reverse `new_ranges_r` if the operands were reversed too (see
+            // `fix range ...` block above)
+            if instr.b == Value::Acc {
+                new_ranges_r.reverse();
+            }
+
+            // join new ranges depending on the comparison operator
+            ranges = if g.op == b'<' {
+                join_ranges(new_ranges_r, new_ranges_v)
+            } else {
+                join_ranges(new_ranges_v, new_ranges_r)
+            };
+        } else {
+            if instr.b == Value::Acc {
+                new_ranges_r.reverse();
+            }
+            ranges = new_ranges_r;
+        }
     }
     println!("{}", ranges.iter().map(|r| r.1 - r.0).sum::<i64>());
 }
