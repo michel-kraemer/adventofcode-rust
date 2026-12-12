@@ -137,7 +137,7 @@ fn find_exits_mundane(start: (i64, i64), grid: &Grid) -> Vec<Exit> {
     result
 }
 
-/// Use BFS in recursive mode to find all exits for a given entry
+/// Perform Dijkstra's in recursive mode to find all exits for a given entry
 fn find_exits_recursive(
     start_map: (i64, i64),
     start: (i64, i64),
@@ -147,15 +147,53 @@ fn find_exits_recursive(
     width: i64,
     height: i64,
 ) -> Vec<Exit> {
-    let mut queue = VecDeque::new();
-    queue.push_back((0, start_map, start, dir));
+    struct State {
+        steps: u64,
+        map_pos: (i64, i64),
+        pos: (i64, i64),
+        dir: Dir,
+    }
 
-    let mut seen = FxHashSet::default();
-    seen.insert(start);
+    impl PartialEq for State {
+        fn eq(&self, other: &Self) -> bool {
+            self.steps == other.steps
+        }
+    }
+
+    impl Eq for State {}
+
+    impl Ord for State {
+        fn cmp(&self, other: &Self) -> Ordering {
+            other.steps.cmp(&self.steps)
+        }
+    }
+
+    impl PartialOrd for State {
+        fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+            Some(self.cmp(other))
+        }
+    }
+
+    let mut queue = BinaryHeap::new();
+    queue.push(State {
+        steps: 0,
+        map_pos: start_map,
+        pos: start,
+        dir,
+    });
+
+    let mut best: FxHashMap<(i64, i64), u64> = FxHashMap::default();
+    best.insert(start, 0);
 
     let mut result = Vec::new();
 
-    while let Some((steps, map_pos, pos, dir)) = queue.pop_front() {
+    while let Some(State {
+        steps,
+        map_pos,
+        pos,
+        dir,
+    }) = queue.pop()
+    {
         if steps > 0 {
             // check if we found an exit
             if map_pos.1 == -1 {
@@ -194,37 +232,42 @@ fn find_exits_recursive(
             continue;
         }
 
-        // get room at position `map_pos`
-        let room = &rooms[&(map.get(map_pos.0, map_pos.1))];
-
-        // decide which edge of the room to inspect
+        let r = &rooms[&map.get(map_pos.0, map_pos.1)];
         let next = match dir {
-            Dir::Left => &room.from_left,
-            Dir::Right => &room.from_right,
-            Dir::Top => &room.from_top,
-            Dir::Bottom => &room.from_bottom,
+            Dir::Left => &r.from_left,
+            Dir::Right => &r.from_right,
+            Dir::Top => &r.from_top,
+            Dir::Bottom => &r.from_bottom,
         };
+        if next.is_empty() {
+            // dead end
+            continue;
+        }
 
-        // try to find an entry at pos
         if let Some(next) = next.get(&(pos.0 % width, pos.1 % height)) {
             for n in next {
-                // compute position of next exit
+                let (dx, dy) = match n.next_dir {
+                    Dir::Left => (1, 0),
+                    Dir::Right => (-1, 0),
+                    Dir::Top => (0, 1),
+                    Dir::Bottom => (0, -1),
+                };
+
                 let nx = map_pos.0 * width + n.next_pos.0;
                 let ny = map_pos.1 * height + n.next_pos.1;
-                if seen.insert((nx, ny)) {
-                    // compute next map position
-                    let (dx, dy) = match n.next_dir {
-                        Dir::Left => (1, 0),
-                        Dir::Right => (-1, 0),
-                        Dir::Top => (0, 1),
-                        Dir::Bottom => (0, -1),
-                    };
+                let new_steps = steps + n.steps;
+                if *best.get(&(nx, ny)).unwrap_or(&u64::MAX) > new_steps {
+                    best.insert((nx, ny), new_steps);
+
                     let mnx = map_pos.0 + dx;
                     let mny = map_pos.1 + dy;
 
-                    // inspect next room
-                    let new_steps = steps + n.steps;
-                    queue.push_back((new_steps, (mnx, mny), (nx, ny), n.next_dir));
+                    queue.push(State {
+                        steps: new_steps,
+                        map_pos: (mnx, mny),
+                        pos: (nx, ny),
+                        dir: n.next_dir,
+                    });
                 }
             }
         }
@@ -313,109 +356,6 @@ fn expand(room: &Room, rooms: &FxHashMap<u8, Room>, width: i64, height: i64) -> 
         from_right,
         from_bottom,
     }
-}
-
-/// Perform Dijkstra's in mundane mode to find the shortest path from a position
-/// on the left edge of a map to the right edge
-fn shortest_path_mundane(
-    start_map: (i64, i64),
-    start: (i64, i64),
-    map: &Grid,
-    rooms: &FxHashMap<u8, Room>,
-    width: i64,
-    height: i64,
-) -> Option<u64> {
-    struct State {
-        steps: u64,
-        map_pos: (i64, i64),
-        pos: (i64, i64),
-        dir: Dir,
-    }
-
-    impl PartialEq for State {
-        fn eq(&self, other: &Self) -> bool {
-            self.steps == other.steps
-        }
-    }
-
-    impl Eq for State {}
-
-    impl Ord for State {
-        fn cmp(&self, other: &Self) -> Ordering {
-            other.steps.cmp(&self.steps)
-        }
-    }
-
-    impl PartialOrd for State {
-        fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-            Some(self.cmp(other))
-        }
-    }
-
-    let mut queue = BinaryHeap::new();
-    queue.push(State {
-        steps: 0,
-        map_pos: start_map,
-        pos: start,
-        dir: Dir::Left,
-    });
-
-    let mut best: FxHashMap<(i64, i64), u64> = FxHashMap::default();
-    best.insert(start, 0);
-    while let Some(State {
-        steps,
-        map_pos,
-        pos,
-        dir,
-    }) = queue.pop()
-    {
-        if map_pos.0 == map.width {
-            // we have stepped out of the grid so we must subtract by 1
-            return Some(steps - 1);
-        }
-        if !map.has(map_pos.0, map_pos.1) {
-            continue;
-        }
-        let r = &rooms[&map.get(map_pos.0, map_pos.1)];
-        let next = match dir {
-            Dir::Left => &r.from_left,
-            Dir::Right => &r.from_right,
-            Dir::Top => &r.from_top,
-            Dir::Bottom => &r.from_bottom,
-        };
-        if next.is_empty() {
-            // dead end
-            continue;
-        }
-
-        if let Some(next) = next.get(&(pos.0 % width, pos.1 % height)) {
-            for n in next {
-                let (dx, dy) = match n.next_dir {
-                    Dir::Left => (1, 0),
-                    Dir::Right => (-1, 0),
-                    Dir::Top => (0, 1),
-                    Dir::Bottom => (0, -1),
-                };
-
-                let mnx = map_pos.0 + dx;
-                let mny = map_pos.1 + dy;
-                let nx = map_pos.0 * width + n.next_pos.0;
-                let ny = map_pos.1 * height + n.next_pos.1;
-                let new_steps = steps + n.steps;
-                if *best.get(&(nx, ny)).unwrap_or(&u64::MAX) > new_steps {
-                    best.insert((nx, ny), new_steps);
-                    queue.push(State {
-                        steps: new_steps,
-                        map_pos: (mnx, mny),
-                        pos: (nx, ny),
-                        dir: n.next_dir,
-                    });
-                }
-            }
-        }
-    }
-
-    None
 }
 
 fn main() {
@@ -510,23 +450,24 @@ fn main() {
 
     // Iterate over all left entries in the expanded grid and look for the
     // shortest path to the right edge.
-    //
-    // Side note: Apparently, it's not necessary to perform Dijkstra's here.
-    // Since the input seems to be designed in a way that there always is only
-    // one valid exit at each side, we could simply perform one more recursive
-    // expansion and take the steps between the left and right edge. I'm not
-    // sure this works for all inputs, but it would have worked for mine. I'll
-    // leave Dijkstra's in, because it's more generic. It might even be faster,
-    // because expansions are expensive (but I haven't measured this).
     let mut min = u64::MAX;
     for y in 0..base_map.height {
         for start in &rooms[&base_map.get(0, y)].from_left {
             let start_map = (0, y);
             let start = (0, y * height + start.0.1);
-            if let Some(steps) =
-                shortest_path_mundane(start_map, start, &base_map, &rooms, width, height)
-            {
-                min = min.min(steps);
+            for e in find_exits_recursive(
+                start_map,
+                start,
+                Dir::Left,
+                &base_map,
+                &rooms,
+                width,
+                height,
+            ) {
+                if e.next_dir == Dir::Left {
+                    // we've stepped out of the grid, so we need to subtract 1
+                    min = min.min(e.steps - 1);
+                }
             }
         }
     }
