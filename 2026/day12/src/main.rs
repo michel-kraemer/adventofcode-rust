@@ -92,7 +92,7 @@ fn find_exits_mundane(start: (i64, i64), grid: &Grid) -> Vec<Exit> {
             if pos.1 == -1 {
                 result.push(Exit {
                     steps,
-                    next_dir: Dir::Bottom,
+                    next_dir: Dir::Top,
                     next_pos: pos,
                 });
                 continue;
@@ -100,7 +100,7 @@ fn find_exits_mundane(start: (i64, i64), grid: &Grid) -> Vec<Exit> {
             if pos.1 == grid.height {
                 result.push(Exit {
                     steps,
-                    next_dir: Dir::Top,
+                    next_dir: Dir::Bottom,
                     next_pos: pos,
                 });
                 continue;
@@ -108,7 +108,7 @@ fn find_exits_mundane(start: (i64, i64), grid: &Grid) -> Vec<Exit> {
             if pos.0 == -1 {
                 result.push(Exit {
                     steps,
-                    next_dir: Dir::Right,
+                    next_dir: Dir::Left,
                     next_pos: pos,
                 });
                 continue;
@@ -116,7 +116,7 @@ fn find_exits_mundane(start: (i64, i64), grid: &Grid) -> Vec<Exit> {
             if pos.0 == grid.width {
                 result.push(Exit {
                     steps,
-                    next_dir: Dir::Left,
+                    next_dir: Dir::Right,
                     next_pos: pos,
                 });
                 continue;
@@ -143,7 +143,7 @@ fn find_exits_recursive(
     start: (i64, i64),
     dir: Dir,
     map: &Grid,
-    rooms: &FxHashMap<u8, Room>,
+    rooms: &[Option<Room>],
     width: i64,
     height: i64,
 ) -> Vec<Exit> {
@@ -199,7 +199,7 @@ fn find_exits_recursive(
             if map_pos.1 == -1 {
                 result.push(Exit {
                     steps,
-                    next_dir: Dir::Bottom,
+                    next_dir: Dir::Top,
                     next_pos: pos,
                 });
                 continue;
@@ -207,7 +207,7 @@ fn find_exits_recursive(
             if map_pos.1 == map.height {
                 result.push(Exit {
                     steps,
-                    next_dir: Dir::Top,
+                    next_dir: Dir::Bottom,
                     next_pos: pos,
                 });
                 continue;
@@ -215,7 +215,7 @@ fn find_exits_recursive(
             if map_pos.0 == -1 {
                 result.push(Exit {
                     steps,
-                    next_dir: Dir::Right,
+                    next_dir: Dir::Left,
                     next_pos: pos,
                 });
                 continue;
@@ -223,7 +223,7 @@ fn find_exits_recursive(
             if map_pos.0 == map.width {
                 result.push(Exit {
                     steps,
-                    next_dir: Dir::Left,
+                    next_dir: Dir::Right,
                     next_pos: pos,
                 });
                 continue;
@@ -232,12 +232,14 @@ fn find_exits_recursive(
             continue;
         }
 
-        let r = &rooms[&map.get(map_pos.0, map_pos.1)];
+        let r = &rooms[map.get(map_pos.0, map_pos.1) as usize]
+            .as_ref()
+            .unwrap();
         let next = match dir {
-            Dir::Left => &r.from_left,
-            Dir::Right => &r.from_right,
-            Dir::Top => &r.from_top,
-            Dir::Bottom => &r.from_bottom,
+            Dir::Right => &r.from_left,
+            Dir::Left => &r.from_right,
+            Dir::Bottom => &r.from_top,
+            Dir::Top => &r.from_bottom,
         };
         if next.is_empty() {
             // dead end
@@ -247,10 +249,10 @@ fn find_exits_recursive(
         if let Some(next) = next.get(&(pos.0 % width, pos.1 % height)) {
             for n in next {
                 let (dx, dy) = match n.next_dir {
-                    Dir::Left => (1, 0),
-                    Dir::Right => (-1, 0),
-                    Dir::Top => (0, 1),
-                    Dir::Bottom => (0, -1),
+                    Dir::Right => (1, 0),
+                    Dir::Left => (-1, 0),
+                    Dir::Bottom => (0, 1),
+                    Dir::Top => (0, -1),
                 };
 
                 let nx = map_pos.0 * width + n.next_pos.0;
@@ -277,7 +279,7 @@ fn find_exits_recursive(
 }
 
 /// Apply recursive expansion to the given room and return a new room
-fn expand(room: &Room, rooms: &FxHashMap<u8, Room>, width: i64, height: i64) -> Room {
+fn expand(room: &Room, rooms: &[Option<Room>], width: i64, height: i64) -> Room {
     let mut from_left = FxHashMap::default();
     let mut from_top = FxHashMap::default();
     let mut from_right = FxHashMap::default();
@@ -286,16 +288,24 @@ fn expand(room: &Room, rooms: &FxHashMap<u8, Room>, width: i64, height: i64) -> 
     // for each entry from top and bottom, find all exits
     for x in 0..room.map.width {
         // from top
-        for start in &rooms[&room.map.get(x, 0)].from_top {
+        for start in &rooms[room.map.get(x, 0) as usize]
+            .as_ref()
+            .unwrap()
+            .from_top
+        {
             let s = (x * width + start.0.0, start.0.1);
-            let cs = find_exits_recursive((x, 0), s, Dir::Top, &room.map, rooms, width, height);
+            let cs = find_exits_recursive((x, 0), s, Dir::Bottom, &room.map, rooms, width, height);
             if !cs.is_empty() {
                 from_top.insert(s, cs);
             }
         }
 
         // from bottom
-        for start in &rooms[&room.map.get(x, room.map.height - 1)].from_bottom {
+        for start in &rooms[room.map.get(x, room.map.height - 1) as usize]
+            .as_ref()
+            .unwrap()
+            .from_bottom
+        {
             let s = (
                 x * width + start.0.0,
                 (room.map.height - 1) * height + start.0.1,
@@ -303,7 +313,7 @@ fn expand(room: &Room, rooms: &FxHashMap<u8, Room>, width: i64, height: i64) -> 
             let cs = find_exits_recursive(
                 (x, room.map.height - 1),
                 s,
-                Dir::Bottom,
+                Dir::Top,
                 &room.map,
                 rooms,
                 width,
@@ -318,16 +328,24 @@ fn expand(room: &Room, rooms: &FxHashMap<u8, Room>, width: i64, height: i64) -> 
     // for each entry from left and right, find all exits
     for y in 0..room.map.height {
         // from left
-        for start in &rooms[&room.map.get(0, y)].from_left {
+        for start in &rooms[room.map.get(0, y) as usize]
+            .as_ref()
+            .unwrap()
+            .from_left
+        {
             let s = (start.0.0, y * height + start.0.1);
-            let cs = find_exits_recursive((0, y), s, Dir::Left, &room.map, rooms, width, height);
+            let cs = find_exits_recursive((0, y), s, Dir::Right, &room.map, rooms, width, height);
             if !cs.is_empty() {
                 from_left.insert(s, cs);
             }
         }
 
         // from right
-        for start in &rooms[&room.map.get(room.map.width - 1, y)].from_right {
+        for start in &rooms[room.map.get(room.map.width - 1, y) as usize]
+            .as_ref()
+            .unwrap()
+            .from_right
+        {
             let s = (
                 (room.map.width - 1) * width + start.0.0,
                 y * height + start.0.1,
@@ -335,7 +353,7 @@ fn expand(room: &Room, rooms: &FxHashMap<u8, Room>, width: i64, height: i64) -> 
             let cs = find_exits_recursive(
                 (room.map.width - 1, y),
                 s,
-                Dir::Right,
+                Dir::Left,
                 &room.map,
                 rooms,
                 width,
@@ -362,7 +380,7 @@ fn main() {
     let input = fs::read_to_string("input.txt").expect("Could not read file");
 
     // parse input
-    let mut rooms = FxHashMap::default();
+    let mut rooms: [Option<Room>; 256] = [const { None }; 256];
     for r in input.split("\n\n\n") {
         let mut blocks = r.split("\n\n");
 
@@ -427,21 +445,20 @@ fn main() {
             from_bottom,
         };
 
-        rooms.insert(name, r);
+        rooms[name as usize] = Some(r);
     }
 
-    let base_map = rooms[&b'T'].map.clone();
+    let base_map = rooms[b'T' as usize].as_ref().unwrap().map.clone();
 
     let mut width = base_map.width;
     let mut height = base_map.height;
 
     // perform 8 recursive expansions
     for _ in 0..8 {
-        let mut new_rooms = FxHashMap::default();
-        for r in rooms.values() {
-            new_rooms.insert(r.name, expand(r, &rooms, width, height));
+        let mut new_rooms: [Option<Room>; 256] = [const { None }; 256];
+        for r in rooms.iter().flatten() {
+            new_rooms[r.name as usize] = Some(expand(r, &rooms, width, height));
         }
-
         rooms = new_rooms;
 
         width *= base_map.width;
@@ -452,19 +469,23 @@ fn main() {
     // shortest path to the right edge.
     let mut min = u64::MAX;
     for y in 0..base_map.height {
-        for start in &rooms[&base_map.get(0, y)].from_left {
+        for start in &rooms[base_map.get(0, y) as usize]
+            .as_ref()
+            .unwrap()
+            .from_left
+        {
             let start_map = (0, y);
             let start = (0, y * height + start.0.1);
             for e in find_exits_recursive(
                 start_map,
                 start,
-                Dir::Left,
+                Dir::Right,
                 &base_map,
                 &rooms,
                 width,
                 height,
             ) {
-                if e.next_dir == Dir::Left {
+                if e.next_dir == Dir::Right {
                     // we've stepped out of the grid, so we need to subtract 1
                     min = min.min(e.steps - 1);
                 }
