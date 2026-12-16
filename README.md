@@ -9,7 +9,7 @@ challenge.
 
 ## Goals
 
-- *No AI. Every line in this repository was written by hand.* It's not that I'm against using AI for software development (in fact, I use it heavily for my work), but in my opinion, Advent of Code is about solving problems, and it's no fun if you let some machine solve those problems for you.
+- *No AI. Every line in this repository was written by hand.* It's not that I'm against using AI for software development (in fact, I use it heavily at work), but in my opinion, Advent of Code is about solving problems, and where's the fun if you let some machine solve those problems for you?
 - *Implement everything in Rust.* Because I love it!
 - *Find generalized solutions that work with every input.*
 - *Avoid 3rd party dependencies* (if possible and reasonable). Exceptions are [rustc-hash](https://github.com/rust-lang/rustc-hash) (because it's just too fast), [rayon](https://github.com/rayon-rs/rayon) for parallelization (only in rare cases!), and any crate necessary to do occasional [terminal visualizations](#terminal-visualizations).
